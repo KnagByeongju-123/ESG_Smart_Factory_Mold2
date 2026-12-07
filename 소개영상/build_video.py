@@ -3,7 +3,7 @@
   작업폴더: narr/n01.wav … + durs.json (mold_sold narration_f7.py 결과), sm/<이름>.png (PC 1920x1080), mob/<이름>.png (휴대폰 1170x2532)
 장면 길이 = 0.4 + 문단 길이 + 1.0 초 (mold_sold 방식)
 """
-import json, os, subprocess, sys, wave
+import functools, json, os, subprocess, sys, wave
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -45,9 +45,15 @@ def font(path, size):
     return ImageFont.truetype(path, size)
 
 
+@functools.lru_cache(maxsize=64)
 def load(work, kind, name):
     p = os.path.join(work, "mob" if kind == "mob" else "sm", name + ".png")
     return Image.open(p).convert("RGB")
+
+
+@functools.lru_cache(maxsize=64)
+def phone_of(work, name, h):
+    return phone(load(work, "mob", name), h)
 
 
 def phone(img, h):
@@ -63,6 +69,7 @@ def phone(img, h):
     return fr
 
 
+@functools.lru_cache(maxsize=64)
 def base_layer(work, kind, name):
     """장면 바탕 그림 (확대·이동 전, 조금 크게)"""
     if kind == "pc":
@@ -71,9 +78,9 @@ def base_layer(work, kind, name):
     bg = pcimg.resize((W, H)).filter(ImageFilter.GaussianBlur(18))
     bg = Image.blend(bg, Image.new("RGB", (W, H), BG), 0.55)
     if kind == "mob":
-        return bg, [(phone(load(work, "mob", name), 960), "center")]
+        return bg, [(phone_of(work, name, 960), "center")]
     if kind == "both":
-        return bg, [(pcimg, "left"), (phone(load(work, "mob", name), 900), "right")]
+        return bg, [(pcimg, "left"), (phone_of(work, name, 900), "right")]
     return bg, []   # title
 
 
@@ -86,7 +93,7 @@ def compose(work, kind, name, t, dur):
         im = base.resize((bw, bh), Image.BILINEAR)
         x = int((bw - W) * 0.5); y = int((bh - H) * 0.15)
         return im.crop((x, y, x + W, y + H))
-    canvas = base.copy()
+    canvas = base.copy()  # 캐시된 바탕은 건드리지 않음
     for obj, where in items:
         if where == "left":
             pw = int(1180 * k); ph = int(pw * 9 / 16)
@@ -116,8 +123,9 @@ def title_overlay(img, title, alpha):
     return Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
 
 
-def title_card(img, last):
-    ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
+@functools.lru_cache(maxsize=4)
+def _card(last):
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
     d.rectangle([0, 0, W, H], fill=(8, 14, 26, 120))
     f1, f2 = font(FONT_B, 96), font(FONT_R, 40)
@@ -125,7 +133,11 @@ def title_card(img, last):
     t2 = "소재에서 출하까지 · 페이퍼리스 통합관리" if not last else "종이 없는 현장, 데이터로 일하는 공장"
     d.text(((W - d.textlength(t1, font=f1)) / 2, 400), t1, font=f1, fill=ACCENT)
     d.text(((W - d.textlength(t2, font=f2)) / 2, 540), t2, font=f2, fill=(230, 236, 245))
-    return Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
+    return ov
+
+
+def title_card(img, last):
+    return Image.alpha_composite(img.convert("RGBA"), _card(last)).convert("RGB")
 
 
 def pad_music(total, seed=7):
