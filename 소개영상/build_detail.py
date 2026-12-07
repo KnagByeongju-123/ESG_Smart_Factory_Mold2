@@ -95,8 +95,54 @@ def frame(pic, t, dur, bgpic):
     return im.crop((x, y, x + W, y + H))
 
 
-def assemble(work, out):
+def _scene_pics(sc, lastpc):
+    pics = [p for p in sc["pics"] if os.path.exists(p)] or [None]
+    pcs = [p for p in pics if p and not p.endswith("_m.png")]
+    bgpic = pcs[0] if pcs else (lastpc or next((p for p in pics if p), None))
+    return pics, bgpic, (pcs[-1] if pcs else lastpc)
+
+
+def _render(sc, L, pics, bgpic, fi, prev):
+    per = L / len(pics); t = fi / FPS; k = min(int(t // per), len(pics) - 1); tl = t - k * per
+    img = frame(pics[k], tl, per, bgpic)
+    if k + 1 < len(pics) and per - tl < 0.5:
+        img = Image.blend(img, frame(pics[k + 1], 0, per, bgpic), 1 - (per - tl) / 0.5)
+    if pics[k] is not None:
+        img = bv.title_overlay(img, sc["title"], min(1.0, t / 0.5))
+    if fi < 12 and prev is not None:
+        img = Image.blend(prev, img, (fi + 1) / 12)
+    return img
+
+
+def _chunk(args):
+    """장면 a~b-1 을 영상 조각 하나로 (소리 없음)"""
+    import subprocess
+    work, a, b, seg = args
+    scenes = json.load(open(os.path.join(work, "scenes.json")))
+    lens = [0.4 + d + 1.0 for d in json.load(open(os.path.join(work, "durs.json")))]
+    infos, lastpc = [], None
+    for sc in scenes:
+        pics, bg, lastpc = _scene_pics(sc, lastpc); infos.append((pics, bg))
+    prev = None
+    if a > 0:   # 앞 장면의 마지막 모습 (장면 사이 섞기용)
+        n = int(round(lens[a - 1] * FPS)); pics, bg = infos[a - 1]
+        prev = _render(scenes[a - 1], lens[a - 1], pics, bg, n - 1, None)
+    ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+                           "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-threads", "1", seg], stdin=subprocess.PIPE)
+    for si in range(a, b):
+        pics, bg = infos[si]; n = int(round(lens[si] * FPS)); last = None
+        for fi in range(n):
+            img = _render(scenes[si], lens[si], pics, bg, fi, prev)
+            ff.stdin.write(img.tobytes()); last = img
+        prev = last
+        print(f"장면 {si + 1}/{len(scenes)} {scenes[si]['title']}", flush=True)
+    ff.stdin.close(); ff.wait()
+    return seg
+
+
+def assemble(work, out, jobs=4):
     import numpy as np, subprocess, wave
+    from multiprocessing import Pool
     scenes = json.load(open(os.path.join(work, "scenes.json")))
     durs = json.load(open(os.path.join(work, "durs.json")))
     assert len(scenes) == len(durs), (len(scenes), len(durs))
@@ -114,29 +160,20 @@ def assemble(work, out):
     aud = os.path.join(work, "_mix.wav")
     with wave.open(aud, "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((mix * 32767).astype(np.int16).tobytes())
-    ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-                           "-i", aud, "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
-                           "-shortest", out], stdin=subprocess.PIPE)
-    prev = None; lastpc = None
-    for si, (sc, L) in enumerate(zip(scenes, lens)):
-        pics = [p for p in sc["pics"] if os.path.exists(p)] or [None]
-        pcs = [p for p in pics if p and not p.endswith("_m.png")]
-        bgpic = pcs[0] if pcs else (lastpc or next((p for p in pics if p), None))
-        if pcs: lastpc = pcs[-1]
-        per = L / len(pics); nfr = int(round(L * FPS))
-        print(f"장면 {si + 1}/{len(scenes)} {sc['title']} {L:.1f}초", flush=True)
-        for fi in range(nfr):
-            t = fi / FPS; k = min(int(t // per), len(pics) - 1); tl = t - k * per
-            img = frame(pics[k], tl, per, bgpic)
-            if k + 1 < len(pics) and per - tl < 0.5:
-                img = Image.blend(img, frame(pics[k + 1], 0, per, bgpic), 1 - (per - tl) / 0.5)
-            if pics[k] is not None:
-                img = bv.title_overlay(img, sc["title"], min(1.0, t / 0.5))
-            if fi < 12 and prev is not None:
-                img = Image.blend(prev, img, (fi + 1) / 12)
-            ff.stdin.write(img.tobytes()); last = img
-        prev = last
-    ff.stdin.close(); ff.wait()
+    # 장면을 길이가 비슷한 조각으로 나눠 동시에 만든다
+    nseg = max(1, jobs * 3); cut = [0]; acc = 0.0
+    for i, L in enumerate(lens):
+        acc += L
+        if acc >= total * len(cut) / nseg and i + 1 < len(lens): cut.append(i + 1)
+    cut.append(len(lens))
+    segdir = os.path.join(work, "_seg"); os.makedirs(segdir, exist_ok=True)
+    tasks = [(work, cut[i], cut[i + 1], os.path.join(segdir, f"s{i:03d}.mp4")) for i in range(len(cut) - 1) if cut[i] < cut[i + 1]]
+    with Pool(jobs) as pool:
+        segs = pool.map(_chunk, tasks, chunksize=1)
+    lst = os.path.join(segdir, "list.txt")
+    open(lst, "w").write("".join(f"file '{s}'\n" for s in segs))
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-i", aud,
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", out], check=True)
     print("완성", out, f"{total:.1f}초 ({total / 60:.1f}분)")
 
 
