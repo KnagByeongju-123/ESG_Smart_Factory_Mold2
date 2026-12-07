@@ -30,7 +30,7 @@ def parse(md, folder):
         for l in lines[1:]:
             if l.startswith("그림:"):
                 pics = [os.path.join(folder, p.strip()) for p in l[3:].split(",") if p.strip()]
-            elif not l.startswith("<!--"):
+            elif not l.startswith(("<!--", "자막:", ">")):
                 body.append(l.strip())
         text = " ".join(body).strip()
         if text:
