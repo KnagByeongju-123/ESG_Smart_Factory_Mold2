@@ -140,26 +140,39 @@ def _chunk(args):
     return seg
 
 
-def assemble(work, out, jobs=4):
-    import numpy as np, subprocess, wave
-    from multiprocessing import Pool
-    scenes = json.load(open(os.path.join(work, "scenes.json")))
+MUSIC = 0.0   # 배경음 크기 (0 = 배경음 없음, 사용자 요청으로 끔)
+
+
+def mix_audio(work):
+    import numpy as np, wave
     durs = json.load(open(os.path.join(work, "durs.json")))
-    assert len(scenes) == len(durs), (len(scenes), len(durs))
     lens = [0.4 + d + 1.0 for d in durs]; total = sum(lens)
     SR = bv.SR
     voice = np.zeros(int(total * SR) + SR, np.float32); speak = np.zeros_like(voice); t0 = 0.0
     for i, L in enumerate(lens):
         a = bv.read_wav(os.path.join(work, "narr", f"n{i + 1:02d}.wav"))
         s = int((t0 + 0.4) * SR); voice[s:s + len(a)] += a; speak[s:s + len(a)] = 1; t0 += L
-    music = bv.pad_music(len(voice) / SR)[:len(voice)]
-    duck = np.convolve(speak, np.ones(int(0.4 * SR)) / int(0.4 * SR), "same")
-    mix = voice + music * 0.35 * (1 - 0.15 * duck) * 0.5
+    mix = voice
+    if MUSIC > 0:
+        music = bv.pad_music(len(voice) / SR)[:len(voice)]
+        duck = np.convolve(speak, np.ones(int(0.4 * SR)) / int(0.4 * SR), "same")
+        mix = voice + music * MUSIC * (1 - 0.15 * duck)
     fade = int(2 * SR); mix[-fade:] *= np.linspace(1, 0, fade)
     mix = np.clip(mix / max(1.0, np.abs(mix).max() / 0.95), -1, 1)
     aud = os.path.join(work, "_mix.wav")
     with wave.open(aud, "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((mix * 32767).astype(np.int16).tobytes())
+    return aud
+
+
+def assemble(work, out, jobs=4):
+    import subprocess
+    from multiprocessing import Pool
+    scenes = json.load(open(os.path.join(work, "scenes.json")))
+    durs = json.load(open(os.path.join(work, "durs.json")))
+    assert len(scenes) == len(durs), (len(scenes), len(durs))
+    lens = [0.4 + d + 1.0 for d in durs]; total = sum(lens)
+    aud = mix_audio(work)
     # 장면을 길이가 비슷한 조각으로 나눠 동시에 만든다
     nseg = max(1, jobs * 3); cut = [0]; acc = 0.0
     for i, L in enumerate(lens):
@@ -178,7 +191,9 @@ def assemble(work, out, jobs=4):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "모으기":
+    if sys.argv[1] == "소리":      # 소리만 다시 만들기
+        print(mix_audio(sys.argv[2]))
+    elif sys.argv[1] == "모으기":
         gather(sys.argv[2])
     else:
         assemble(sys.argv[2], sys.argv[3])
