@@ -337,6 +337,64 @@ MESDB.pdfShrink=async function(file,maxKB,onStep){
   if(!best)throw new Error('압축에 실패했습니다.');
   return new File([best],String(file.name||'drawing.pdf').replace(/\.[^.]+$/,'')+'.pdf',{type:'application/pdf'});
 };
+/* v446: 취소 도면 찾기 — 도면 위에 길게 그어진 대각선·X 표시를 찾는다 (사용자 지시: 대각선·X 가 그어진 도면은 취소 도면).
+ *   MESDB.pdfCancelCheck(file) → {cancel:true/false, kind:'X 표시'|'대각선 표시'|'', checked:선으로 그린 PDF 라 확인했는지}
+ *   CAD 에서 뽑은 PDF(선으로 그린 것)만 본다 — 스캔본(그림)은 확인하지 못해 checked=false 로 돌려준다.
+ *   기준: 비스듬한 직선 하나가 종이 대각선 길이의 절반 이상이면 「대각선」, 서로 엇갈리는 두 선이 각각 30% 이상이면 「X 표시」.
+ *   (실제 도면 43장 시험 — 정상 도면에는 종이 대각선의 15% 를 넘는 비스듬한 직선이 한 줄도 없었다) */
+MESDB.pdfCancelCheck=async function(file){
+  const R={cancel:false,kind:'',checked:false};
+  if(!file||file.size>20*1024*1024)return R;
+  await libLoad('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',()=>window.pdfjsLib);
+  try{window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}catch(e){}
+  const L=window.pdfjsLib,O=L.OPS,pdf=await L.getDocument({data:await file.arrayBuffer()}).promise;
+  const mul=(m,n)=>[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]];
+  const DRAW=new Set([O.stroke,O.closeStroke,O.fillStroke,O.eoFillStroke,O.closeFillStroke,O.closeEOFillStroke,O.fill,O.eoFill]);
+  const SKIP=new Set([O.setLineWidth,O.setStrokeRGBColor,O.setFillRGBColor,O.setDash,O.setLineCap,O.setLineJoin]);
+  const cross=(a,b)=>{const d=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]),A=[a.x1,a.y1],B=[a.x2,a.y2],C=[b.x1,b.y1],E=[b.x2,b.y2];
+    return d(A,B,C)*d(A,B,E)<0&&d(C,E,A)*d(C,E,B)<0};
+  try{
+    for(let pn=1;pn<=Math.min(pdf.numPages,2);pn++){
+      const pg=await pdf.getPage(pn),vp=pg.getViewport({scale:1}),D=Math.hypot(vp.width,vp.height);
+      const ol=await pg.getOperatorList(),F=ol.fnArray,A=ol.argsArray;
+      let cur=vp.transform.slice(),nPath=0;const st=[],segs=[];
+      for(let i=0;i<F.length;i++){const f=F[i],a=A[i];
+        if(f===O.save)st.push(cur);
+        else if(f===O.restore){if(st.length)cur=st.pop()}
+        else if(f===O.transform)cur=mul(cur,a);
+        else if(f===O.paintFormXObjectBegin){st.push(cur);if(a&&a[0]&&a[0].length===6)cur=mul(cur,a[0])}
+        else if(f===O.paintFormXObjectEnd){if(st.length)cur=st.pop()}
+        else if(f===O.constructPath){nPath++;
+          let j=i+1;while(j<F.length&&SKIP.has(F[j]))j++;
+          if(!DRAW.has(F[j]))continue;                       /* 그리지 않는 길(자르기용 등)은 뺀다 */
+          const ops=a[0],c=a[1],m=cur;let k=0,px=null,py=null,sx=0,sy=0,run=null;
+          const T=(x,y)=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
+          const flush=()=>{if(run){const dx=run[2]-run[0],dy=run[3]-run[1],len=Math.hypot(dx,dy);
+            if(len/D>=0.3){const ang=Math.atan2(Math.abs(dy),Math.abs(dx))*180/Math.PI;
+              if(ang>=12&&ang<=78)segs.push({x1:run[0],y1:run[1],x2:run[2],y2:run[3],r:len/D,s:Math.sign(dx*dy)})}run=null}};
+          const line=(x,y)=>{const p=T(px,py),q=T(x,y);
+            if(run){const ux=run[2]-run[0],uy=run[3]-run[1],vx=q[0]-p[0],vy=q[1]-p[1],lu=Math.hypot(ux,uy),lv=Math.hypot(vx,vy);
+              if(lu>0&&lv>0&&Math.abs(ux*vy-uy*vx)/(lu*lv)<0.01&&ux*vx+uy*vy>0){run[2]=q[0];run[3]=q[1]}else{flush();run=[p[0],p[1],q[0],q[1]]}}
+            else run=[p[0],p[1],q[0],q[1]];px=x;py=y};
+          for(const op of ops){
+            if(op===O.moveTo){flush();px=sx=c[k++];py=sy=c[k++]}
+            else if(op===O.lineTo){const x=c[k++],y=c[k++];if(px===null){px=sx=x;py=sy=y}else line(x,y)}
+            else if(op===O.curveTo){flush();k+=4;px=c[k++];py=c[k++]}
+            else if(op===O.curveTo2||op===O.curveTo3){flush();k+=2;px=c[k++];py=c[k++]}
+            else if(op===O.closePath){if(px!==null)line(sx,sy);flush()}
+            else if(op===O.rectangle){flush();px=sx=c[k];py=sy=c[k+1];k+=4}
+          }
+          flush();
+        }
+      }
+      if(nPath>=20)R.checked=true;
+      let x=false;for(let i=0;i<segs.length&&!x;i++)for(let j=i+1;j<segs.length;j++)if(segs[i].s!==segs[j].s&&cross(segs[i],segs[j])){x=true;break}
+      if(x){R.cancel=true;R.kind='X 표시';break}
+      if(segs.some(s=>s.r>=0.5)){R.cancel=true;R.kind='대각선 표시';break}
+    }
+  }finally{try{pdf.destroy()}catch(e){}}
+  return R;
+};
 MESDB.drawingUpload=async function(file,o){
   o=o||{};
   if(!file)throw new Error('파일이 없습니다.');

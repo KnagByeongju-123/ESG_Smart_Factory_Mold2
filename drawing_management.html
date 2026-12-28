@@ -54,7 +54,7 @@ function nextNo(p){const d=new Date();
   const b=p+String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+'-';
   let m=0;data.forEach(r=>{const v=String(r[keyName]||'');if(v.startsWith(b)){const n=parseInt(v.slice(b.length),10);if(n>m)m=n}});
   return b+String(m+1).padStart(3,'0')}
-function today(){return new Date().toISOString().slice(0,10)}
+function today(){return new Date().toLocaleDateString('sv-SE')}
 function add(){selected=-1;
   fieldIds.forEach(id=>{const e=document.getElementById(id);if(!e)return;
     if(e.tagName==='SELECT')e.selectedIndex=0;else e.value=''});
@@ -103,6 +103,9 @@ function dwgUp(){
 async function dwgPick(inp){
  const f=inp.files&&inp.files[0];if(!f)return;
  const kb0=(f.size/1024).toFixed(0);
+ /* 대각선·X 표시가 그어진 도면은 취소 도면 — 올리기 전에 한 번 묻는다 (압축하기 전의 원본으로 확인) */
+ try{if(/\.pdf$/i.test(f.name)||/pdf/i.test(f.type||'')){msg('도면에 취소 표시(대각선·X)가 있는지 확인하는 중…');const cx=await MESDB.pdfCancelCheck(f);
+  if(cx&&cx.cancel&&!confirm(`이 도면에는 ${cx.kind}가 그어져 있어 「취소 도면」으로 보입니다.\n(${f.name})\n\n[확인] = 그래도 올립니다\n[취소] = 올리지 않습니다`)){inp.value='';return msg(`${f.name} — 취소 도면으로 보여 올리지 않았습니다.`)}}}catch(e){}
  try{
   msg(`${f.name} (${kb0}KB) — 압축 중…`);
   const small=await MESDB.pdfShrink(f,DWG_MAX_KB,t=>msg(t));
@@ -120,7 +123,7 @@ window.dwgUp=dwgUp;window.dwgPick=dwgPick;window.dwgOpen=dwgOpen;
 
 </script>
 <script src="mes_lookup.js?v=67"></script>
-<script src="mes_sample.js?v=169"></script><script src="mes_demo.js?v=67"></script><script src="mes_config.js?v=1"></script><script src="mes_db.js?v=172"></script>
+<script src="mes_sample.js?v=169"></script><script src="mes_demo.js?v=67"></script><script src="mes_config.js?v=1"></script><script src="mes_db.js?v=342"></script>
 <script src="mes_paste.js?v=67"></script>
 <script>MESDB.master({page:"drawing_management",table:"drawings",pk:"dno",
   map:{"dno": "drawing_no", "dname": "drawing_name", "job": "job_no", "part": "part_no", "pname": "part_name", "mold": "mold_type", "rev": "current_rev", "rdate": {"col": "rev_date", "type": "text"}, "owner": "owner", "status": "drawing_status", "url": "file_url", "remark": "remark"},get:()=>data,render:()=>{view=[...data];render()}});

@@ -634,6 +634,7 @@ async function dupCheck(cat,job,rows){
 }
 async function save(){if(!REQ.length)return msg('저장할 발주 자료가 없습니다.');if(!window.MESDB||!MESDB.online){msg(`외주가공 발주 ${REQ.length}건을 저장했습니다. (DB 미연결 - 로컬)`);return}try{
  const dup=await dupCheck('외주가공',REQ[0].job,REQ);if(dup.length)return msg(`발주할 수 없는 공정이 있습니다: ${[...new Set(dup)].join(', ')} — 요청 리스트에서 제외하세요.`);
+ if(window.MESCHK&&!MESCHK.ask(REQ.map(r=>({name:r.part+' 공정'+(r.sn||''),o:r.odate})),'발주'))return msg('발주하지 않았습니다. 발주일을 확인하세요.');
  await MESDB.newLines(REQ.map(r=>({category:'외주가공',status:'발주',vendor_name:r.vendor,job_no:r.job,item_name:r.item||null,process_code:r.proc,process_name:r.procName,part_no:r.part,part_name:r.partName,machining_process_code:r.mp,machining_process_name:r.mpName||null,step_no:Number(r.sn)||null,order_qty:Number(r.qty)||1,unit_price:Number(r.price)||null,quote_price:Number(r.amount)||null,order_date:r.odate||null,required_date:r.rdate||null,owner_name:r.writer||null,remark:withCycleRemark(r.remark,''),cycle_no:Number(r.cyc)||cycNo(r.part),cycle_reason:(Number(r.cyc)||cycNo(r.part))===cycNo(r.part)?cycReason(r.part):null})));const n=REQ.length;const _j=REQ[0].job;REQ.length=0;renderReq();try{MESDB.notify&&MESDB.notify(['order_lines'])}catch(e){}await loadOrdered(_j);renderRoutes();PICK.clear();msg(`외주가공 발주 ${n}건을 DB에 등록했습니다. (공정 리스트에 출고 표시) 입고되면 다음 공정을 발주할 수 있습니다.`)}catch(e){msg('DB 등록 실패: '+e.message.slice(0,120))}}
 function exportCsv(){const out=[['협력업체','제번','공정','품번','부품명','순번','가공공정코드','가공공정','발주수량','발주월','입고요구월','작성자'],...REQ.map(r=>[r.vendor,r.job,r.proc,r.part,r.partName,(r.sn||'')+(r.snOf?'/'+r.snOf:''),r.mp,r.mpName,r.qty??1,r.odate,r.rdate,r.writer])];const csv='\ufeff'+out.map(a=>a.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='outsourcing_order_input.csv';a.click();URL.revokeObjectURL(a.href)}
 function msg(t){message.textContent=t;ctxNote(t)}
@@ -1302,6 +1303,8 @@ async function ctxReceiveNow(withConfirm){
  if(allOpen&&allOpen.checked)(o.openLines||[]).forEach(x=>{if(Number(x.line_id)!==Number(l.line_id))extra.push(x)});
  document.querySelectorAll('#cxSame input[data-id]:checked').forEach(cb=>{const id=Number(cb.dataset.id);
   ORDERED.forEach(agg=>(agg.openLines||[]).forEach(x=>{if(Number(x.line_id)===id&&!extra.some(y=>Number(y.line_id)===id))extra.push(x)}))});
+ {const d0=_v('cxInDate')||T0(),f0=_n(_v('cxInFix'))||_n(l.quote_price);   /* 저장 전 확인 — 날짜 · 확정가 0원 */
+  if(window.MESCHK&&!MESCHK.ask([{name:r.part,o:l.order_date,r:d0,...(withConfirm?{fix:f0}:{})}],withConfirm?'입고+확정':'입고'))return msg('저장하지 않았습니다. 날짜·확정가를 확인하세요.')}
  const b=document.getElementById(withConfirm?'cxGo2':'cxGo'),b0=b?b.textContent:'';if(b){b.disabled=true;b.textContent='처리 중…'}
  const d=_v('cxInDate')||T0(),remark=_v('cxInRemark')||null,ts=new Date().toISOString();
  const fixRows=[],doneTx=[],fails=[];
@@ -1619,7 +1622,7 @@ window.MES={search,save,exportCsv,setMessage:msg,reload:refreshAll};
 </script>
 <div id="ctxMask" onclick="ctxClose()"></div>
 <div id="ctxPop"><div class="ch" id="ctxHead"><span id="ctxTitle"></span><button class="x" onclick="ctxClose()">✕</button></div><div class="cb" id="ctxBody"></div><div class="cf" id="ctxFoot"></div></div>
-<script src="mes_sample.js?v=169"></script><script src="mes_scene.js?v=92"></script><script src="mes_demo.js?v=92"></script><script src="mes_config.js?v=1"></script><script src="mes_db.js?v=197"></script>
+<script src="mes_sample.js?v=169"></script><script src="mes_scene.js?v=92"></script><script src="mes_demo.js?v=92"></script><script src="mes_check.js?v=438"></script><script src="mes_config.js?v=1"></script><script src="mes_db.js?v=197"></script>
 <script>
 /* v39: JOBS/ROUTES 는 page_state 스냅샷이 아니라 실데이터에서 매번 로드한다.
    (스냅샷에 갇혀 신규 수주가 안 뜨던 문제) */

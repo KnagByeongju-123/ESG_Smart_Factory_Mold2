@@ -49,7 +49,8 @@ tbody tr.new td{color:#1d4f86}
 .xfile select{height:26px;border:1px solid #aeb9c3}
 #xStrike{font-size:11px;color:#8a3a3a;margin:4px 0 0}
 body.drag-on .screen{outline:3px dashed #2f75b5;outline-offset:-6px}
-</style></head><body><div class="screen">
+</style><script src="mes_plxl.js?v=492"></script><script src="mes_plguard.js?v=493"></script>
+</head><body><div class="screen">
 <div class="title"><h1>PartList 등록(구매품)</h1><small>설계관리 · PARTLIST</small></div>
 
 <section class="filt">
@@ -108,7 +109,7 @@ body.drag-on .screen{outline:3px dashed #2f75b5;outline-offset:-6px}
    <b>③ </b><b>[⬇ 리스트에 추가]</b> → 리스트에서 등록할 행 체크 → <b>[▤ 등록]</b> → 등록자·등록일자 입력
    <button class="btn" style="margin-left:8px;height:24px" onclick="tplDown()">⤓ 서식 받기</button>
   </div>
-  <textarea id="xText" placeholder="여기에 붙여넣기 (Ctrl+V)&#10;예)  D38A	SET,POST-BUSH	BRPK	BRPK50-200	4" oninput="xlsPreview()" onpaste="setTimeout(xlsPreview,30)"></textarea>
+  <textarea id="xText" placeholder="여기에 붙여넣기 (Ctrl+V)&#10;예)  D38A	SET,POST-BUSH	BRPK	BRPK50-200	4" oninput="xlsPreview()" onpaste="setTimeout(xlsPasted,30)"></textarea>
   <div id="xMap">붙여넣으면 읽은 결과가 여기 표시됩니다.</div><div id="xStrike"></div>
   <div id="xPrev"></div>
   <div style="display:flex;justify-content:center;gap:8px;margin-top:8px">
@@ -249,8 +250,10 @@ async function saveChecked(){
   mp.set(jo+'|'+r.part_no,{job_no:job,process_code:jo,part_no:r.part_no,part_name:r.part_name||'',
    type:r.type||null,spec:r.spec||null,image_url:r.image_url||null,qty:r.qty??null,registered_by:by,registered_date:dt});
  }
-  const fin=[...mp.values()];
+ const fin=[...mp.values()];
  if(window.MESPARTNAME)MESPARTNAME.fillRows(fin);   /* 품명 비어 있으면 금형번호 코드로 */
+ if(MESPLGUARD.stop(MESPLGUARD.rows(fin,'pur'))){msg('등록하지 않았습니다. 칸이 밀린 줄을 확인하세요.');return}
+ if(window.MESCHK&&!MESCHK.qty(fin)){msg('등록하지 않았습니다. 수량을 확인하세요.');return}
  try{localStorage.setItem('pl_pur_by',by)}catch(e){}
  try{
   if(MESDB.ensureRefs)await MESDB.ensureRefs(fin.map(r=>({part_no:r.part_no,part_name:r.part_name})));
@@ -334,15 +337,38 @@ function xls(pasted){
  xJob.textContent=job||'(미선택 — 파일의 관리제번으로 선택)';
  XF=null;xSheet.style.display='none';xStrike.textContent='';
  xFileInfo.innerHTML='PART LIST(표준품) 엑셀파일을 고르거나 여기로 끌어놓으세요. 관리제번은 파일에서 읽고, <s>취소선</s> 행은 제외합니다.';
- xText.value=pasted||'';
- xMask.classList.add('on');xlsPreview();
+ xText.value=pasted||'';XCLEAN=0;
+ xMask.classList.add('on');if(pasted)xlsPasted();else xlsPreview();
  if(!pasted)setTimeout(()=>xText.focus(),50);
  return true;
 }
 function xlsClose(){xMask.classList.remove('on')}
 function xlsGrid(){
- return xText.value.replace(/\r/g,'').split('\n').map(l=>l.split('\t').map(c=>c.replace(/^"|"$/g,'').trim())).filter(r=>r.some(c=>c!==''));
+ const t=String(xText.value).replace(/^\ufeff/,'').replace(/\u00a0/g,' ');
+ const out=[];let row=[],f='',q=false;
+ for(let i=0;i<t.length;i++){const ch=t[i];
+  if(q){if(ch==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}
+  else if(ch==='"'&&f==='')q=true;
+  else if(ch==='\t'){row.push(f);f=''}
+  else if(ch==='\r'){}
+  else if(ch==='\n'){row.push(f);out.push(row);row=[];f=''}
+  else f+=ch;
+ }
+ if(f!==''||row.length){row.push(f);out.push(row)}
+ return out.map(r=>r.map(c=>String(c).replace(/\s*\n\s*/g,' ').trim())).filter(r=>r.some(c=>c!==''));
 }
+/* 금형번호가 아닌 줄(엑셀 주기·Note·「*」 설명 줄)은 건너뛴다 — 숫자가 있고 공백 없는 짧은 코드만 금형번호로 본다 */
+const isPartNo=s=>{s=String(s||'').trim();return !!s&&s.length<=30&&/\d/.test(s)&&!/\s/.test(s)&&!/^[*※#•·\-–—]/.test(s)};
+/* 붙여넣은 글상자에서도 주기·Note·「*」 설명 줄을 지운다 (엑셀이 선택하지 않은 주기 칸까지 복사해 오는 경우) */
+let XCLEAN=0;
+function xlsClean(){
+ const {g,idx,start}=xlsMap();const pc=idx.part_no;if(pc==null||!g.length)return 0;
+ let n=0;const keep=g.filter((r,i)=>{if(i<start)return true;const pn=String(r[pc]??'').trim();
+  if(pn&&!isPartNo(pn)&&!/^예\s*\)/.test(pn)&&!COLS[0].re.test(pn)&&!MESPLGUARD.partLike(r,pc)){n++;return false}return true});
+ if(n)xText.value=keep.map(r=>r.map(c=>String(c??'')).join('\t')).join('\n');
+ return n;
+}
+function xlsPasted(){XCLEAN=xlsClean();xlsPreview()}
 function xlsMap(){
  let g=xlsGrid();
  let head=-1;const idx={};
@@ -363,29 +389,31 @@ function xlsMap(){
 function xlsRows(){
  const {g,idx,head,start}=xlsMap();
  const get=(r,k)=>idx[k]==null?'':String(r[idx[k]]??'').trim();
- const rows=[],bad=[];let skipNo=0;
+ const rows=[],bad=[];let skipNo=0,skipNote=0;
  for(let i=start;i<g.length;i++){
   const r=g[i],pn=get(r,'part_no');
   if(/^예\s*\)/.test(pn))continue;
   if(COLS[0].re.test(pn)&&!XNUM(get(r,'qty')))continue;   /* v232: 다음 쪽 반복 머리행 */
   if(!pn){skipNo++;bad.push(i);continue}
+  if(!isPartNo(pn)){skipNote++;continue}
   rows.push({part_no:pn,part_name:get(r,'part_name')||(window.MESPARTNAME?MESPARTNAME.nameOf(pn):''),type:get(r,'type')||null,spec:get(r,'spec')||null,qty:XNUM(get(r,'qty'))});
  }
- return {g,idx,head,rows,skipNo};
+ return {g,idx,head,rows,skipNo,skipNote};
 }
 function xlsPreview(){
- const {g,idx,head,rows,skipNo}=xlsRows();
+ const {g,idx,head,rows,skipNo,skipNote}=xlsRows();
  if(!g.length){xMap.textContent='붙여넣으면 읽은 결과가 여기 표시됩니다.';xPrev.innerHTML='';return}
  const map=COLS.map(x=>`<b>${x.t}</b> ← ${idx[x.k]==null?'<span style="color:#b04a4a">(없음)</span>':(head>=0?esc(g[head][idx[x.k]]):(idx[x.k]+1)+'열')}`).join(' · ');
  xMap.innerHTML=(head>=0?`<span style="color:#1d6b3a">✔ 제목행 인식</span>`:`<span style="color:#8a5a00">제목행 없음 — 순서대로 읽음</span>`)
-  +` · 읽은 행 <b>${rows.length}</b>`+(skipNo?` · 금형번호 빈 행 ${skipNo} 제외`:'')+'<br>'+map;
+  +` · 읽은 행 <b>${rows.length}</b>`+(skipNo?` · 금형번호 빈 행 ${skipNo} 제외`:'')+(skipNote?` · 주기·메모 행 ${skipNote} 제외`:'')+(XCLEAN?` · 주기·메모 행 ${XCLEAN} 지움`:'')+'<br>'+map+MESPLGUARD.html(MESPLGUARD.paste({g,idx,head,start:head+1,rows},'pur'));
  xPrev.innerHTML=`<table><thead><tr><th style="width:40px">No</th><th>금형번호</th><th>품명</th><th>형식</th><th>규격</th><th style="width:60px">수량</th></tr></thead><tbody>`
   +rows.map((r,i)=>`<tr class="${r.qty==null?'bad':''}"><td class="c">${i+1}</td><td>${esc(r.part_no)}</td><td>${esc(r.part_name)}</td><td class="c">${esc(r.type||'')}</td><td>${esc(r.spec||'')}</td><td class="num">${r.qty??'?'}</td></tr>`).join('')
   +'</tbody></table>';
 }
 async function xlsAdd(){
- const {g,rows}=xlsRows();
+ const {g,idx,head,rows}=xlsRows();
  if(!g.length){alert('붙여넣은 내용이 없습니다.');xText.focus();return}
+ if(MESPLGUARD.stop(MESPLGUARD.paste({g,idx,head,start:head+1,rows},'pur')))return;
  if(!rows.length){alert('추가할 행이 없습니다. 첫 열이 금형번호인지 확인하세요.');return}
  /* v232: 엑셀파일의 관리제번 ↔ 화면 제번 */
  const fj=XF&&XF.job,cj=curJobNo();
@@ -479,12 +507,23 @@ async function xlsFile(file){
    });
   }
   if(!sheets.length)throw new Error('읽을 수 있는 시트가 없습니다.');
-  sheets.forEach(sh=>{sh.job=xFindJob(sh.grid);sh.ok=xHasHead(sh.grid)});
+  /* 원재료 파일을 잘못 놓았으면 알려 준다 (재질 칸이 있는 표뿐일 때). PART LIST(구매품PL) 양식은 표준 열로 바꾼다 */
+  if(window.MESPLXL){
+   const ks=sheets.map(sh=>{const n=MESPLXL.norm(sh.grid);
+    if(n&&n.kind==='pur'){sh.dgJob=n.job||MESPLXL.jobOfName(nm);sh.grid=n.grid;sh.skip=n.skip||0;return 'pur'}
+    return n?n.kind:MESPLXL.kindOf(sh.grid)||(xHasHead(sh.grid)?'?':'')});
+   sheets.forEach((sh,i)=>{sh.kind=(ks[i]==='?'?'':ks[i])||(MESPLXL.guess?MESPLXL.guess(sh.grid,sh.name):'')});   /* 시트 종류 (mat=원자재 · pur=표준품) */
+   if(ks.includes('mat')&&!ks.some(k=>k&&k!=='mat'))throw new Error('원재료 PART LIST 파일입니다 — 「PartList 등록(원재료)」 화면에 끌어다 놓으세요.')}
+  sheets.forEach(sh=>{sh.job=sh.dgJob||xFindJob(sh.grid);sh.ok=xHasHead(sh.grid)});
   XF={name:nm,kind:ext,sheets,cur:0};
   const cj=curJobNo();
-  let pick=sheets.findIndex(sh=>sh.ok&&cj&&sh.job&&(sh.job===cj||sh.job.startsWith(cj)));
+  /* 표준품 시트를 먼저 고른다 (원자재 시트는 뒤로) */
+  const nm_=sh=>sh.kind!=='mat';
+  let pick=sheets.findIndex(sh=>sh.ok&&nm_(sh)&&cj&&sh.job&&(sh.job===cj||sh.job.startsWith(cj)));
+  if(pick<0)pick=sheets.findIndex(sh=>sh.kind==='pur');
+  if(pick<0)pick=sheets.findIndex(sh=>sh.ok&&nm_(sh));
   if(pick<0)pick=sheets.findIndex(sh=>sh.ok);if(pick<0)pick=0;
-  xSheet.innerHTML=sheets.map((sh,i)=>`<option value="${i}">${esc(sh.name)}${sh.job?' · '+esc(sh.job):''}${sh.ok?'':' (머리행 없음)'}</option>`).join('');
+  xSheet.innerHTML=sheets.map((sh,i)=>`<option value="${i}">${esc(sh.name)} · [${sh.kind==='mat'?'원자재':sh.kind==='pur'?'표준품':'구분 모름'}]${sh.job?' · '+esc(sh.job):''}${sh.ok?'':' (머리행 없음)'}</option>`).join('');
   xSheet.style.display=sheets.length>1?'':'none';xSheet.value=String(pick);
   xlsSheet(pick);
  }catch(e){XF=null;xFileInfo.innerHTML=`<span style="color:#b04a4a">불러오기 실패: ${esc(String(e.message||e).slice(0,140))}</span>`}
@@ -492,13 +531,14 @@ async function xlsFile(file){
 function xlsSheet(i){
  if(!XF)return;i=Number(i)||0;XF.cur=i;const sh=XF.sheets[i];if(!sh)return;
  XF.job=sh.job||'';
- xText.value=sh.grid.map(r=>r.join('\t')).join('\n');
- xlsPreview();
+ xText.value=sh.grid.map(r=>r.map(c=>String(c??'').replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n');   /* 셀 안 줄바꿈은 공백으로 */
+ xlsPasted();
  const cj=curJobNo();
  xFileInfo.innerHTML=`📄 <b>${esc(XF.name)}</b>`+(XF.sheets.length>1?` · 시트 <b>${esc(sh.name)}</b>`:'')
   +(sh.job?` · 관리제번 <b style="color:${cj&&cj!==sh.job?'#b45309':'#1d6b3a'}">${esc(sh.job)}</b>`+(cj&&cj!==sh.job?` <span style="color:#b45309">(화면 제번 ${esc(cj)} 과 다름 — 추가할 때 선택)</span>`:(!cj?' <span style="color:#1d6b3a">(추가할 때 이 제번으로 선택)</span>':'')):' · <span style="color:#8a5a00">관리제번 칸 없음 — 화면 제번으로 추가</span>')
   +(XF.kind==='xls'||XF.kind==='csv'?' · <span style="color:#8a5a00">.xls·.csv 는 취소선을 읽지 못합니다 — 취소 행은 미리보기에서 확인하세요</span>':'');
- xStrike.textContent=sh.struck.length?`취소선 ${sh.struck.length}행 제외: ${sh.struck.slice(0,8).join(' · ')}${sh.struck.length>8?' …':''}`:'';
+ if(sh.kind==='mat')xFileInfo.innerHTML+=' — <b style="color:#b3261e">원자재 시트로 보입니다. 표준품 시트를 고르거나, 원자재는 「PartList 등록(원재료)」 화면에서 넣으세요.</b>';
+ xStrike.textContent=[sh.struck.length?`취소선 ${sh.struck.length}행 제외: ${sh.struck.slice(0,8).join(' · ')}${sh.struck.length>8?' …':''}`:'',sh.skip?`제목·빈 품번 ${sh.skip}줄 제외`:''].filter(Boolean).join(' · ');
  if(!curJobNo()&&sh.job)xJob.textContent=sh.job+' (파일)';
 }
 /* 끌어놓기 — 창 안 점선 칸 또는 화면 어디든 */
@@ -640,6 +680,7 @@ function editClose(){eMask.classList.remove('on');EDIT=null}
 async function editSave(){
  const r=rowById(EDIT);if(!r)return editClose();
  const d={part_name:(eName.value||'').trim(),type:(eType.value||'').trim()||null,spec:(eSpec.value||'').trim()||null,qty:XNUM(eQty.value)};
+ if(window.MESCHK&&!MESCHK.qty([{part_no:r.part_no,qty:d.qty}])){msg('저장하지 않았습니다. 수량을 확인하세요.');return}
  if(r._new){Object.assign(r,d);editClose();render();msg(`${r.part_no} 을(를) 고쳤습니다 (미등록). 체크 후 [▤ 등록]을 누르세요.`);return}
  if(!online()){msg('DB 미연결 상태에서는 수정할 수 없습니다.');return}
  try{
@@ -703,7 +744,7 @@ function search(){const j=(q_job.value||'').trim();if(j&&online())return loadJob
 window.MES={search,save,saveChecked,setMessage:msg,reload:loadJob,manOpen};render();
 (async()=>{await waitDB();const j=curJobNo();if(j)loadJob(j)})();
 </script>
-<script src="mes_sample.js?v=169"></script><script src="mes_scene.js?v=114"></script><script src="mes_demo.js?v=114"></script><script src="mes_config.js?v=1"></script><script src="mes_db.js?v=197"></script><script src="mes_partname.js?v=2"></script><script>window.addEventListener("DOMContentLoaded",()=>{try{MESPARTNAME.load()}catch(e){}})</script>
+<script src="mes_sample.js?v=169"></script><script src="mes_scene.js?v=114"></script><script src="mes_demo.js?v=114"></script><script src="mes_check.js?v=438"></script><script src="mes_config.js?v=1"></script><script src="mes_db.js?v=197"></script><script src="mes_partname.js?v=2"></script><script>window.addEventListener("DOMContentLoaded",()=>{try{MESPARTNAME.load()}catch(e){}})</script>
 <script>
 /* MESDB.master 자동동기화는 쓰지 않는다 — 화면(선택 제번)과 전체 스냅샷 차이를 '삭제'로 판단해
    다른 제번의 PartList 를 지우던 문제(원재료 v86과 동일). 저장·삭제는 위 함수가 직접 처리한다. */

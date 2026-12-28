@@ -292,6 +292,7 @@ async function save(){if(!REQ.length)return msg('저장할 구매요청이 없�
    return;
   }
  }
+ if(window.MESCHK&&!MESCHK.ask(REQ.map(r=>({name:r.part,o:r.odate})),'발주')){msg('발주하지 않았습니다. 발주일을 확인하세요.');return}
  await MESDB.newLines(REQ.map(r=>({category:'원재료',status:'발주',vendor_name:r.vendor,job_no:r.job,item_name:j.item||null,process_code:r.proc,part_no:r.part,part_name:r.name,material:r.mat,shape:r.shape||null,spec:r.design,order_qty:Number(r.ord)||null,order_weight:null,   /* v247: 중량 미사용 */unit_price:Number(r.buyPrice||r.price)||null,quote_price:Number(r.amount)||null,confirm_price:Number(r.amount)||null,order_date:r.odate||null,required_date:r.rdate||null,remark:oqCycleRemark(r.remark),cycle_no:Number(r.cyc)||(window.MESCYCLE?MESCYCLE.cur(r.part):1),cycle_reason:(window.MESCYCLE&&(Number(r.cyc)||MESCYCLE.cur(r.part))===MESCYCLE.cur(r.part)?(MESCYCLE.reason(r.part)||null):null),reorder_reason:r.reorder?(r.reason||'기타'):null})));const n=REQ.length;REQ.length=0;renderReq();/* v112: [저장] 클릭 0.4초 뒤 자동저장이 발주 완료보다 먼저 돌아 옛 요청이 page_state 에 남았다 → 비운 뒤 한 번 더 저장 트리거 */try{document.dispatchEvent(new Event('change'))}catch(e){}msg(`원재료 발주 ${n}건을 DB에 등록했습니다. 발주현황/입고등록 화면에서 확인하세요.`)}catch(e){msg('DB 등록 실패: '+e.message.slice(0,120))}}
 
 /* v116 발주서 A4 페이지 구성: 데이터 행을 넣다 넘치면 다음 장, 마지막 장은 빈 행으로 채움 */
@@ -384,7 +385,7 @@ async function loadBom(){
 }
 window.MES={search,save,exportCsv,setMessage:msg,print:printOrder};loadJobs();
 </script>
-<script src="mes_sample.js?v=169"></script><script src="mes_scene.js?v=92"></script><script src="mes_demo.js?v=92"></script><script src="mes_config.js?v=1"></script><script src="mes_db.js?v=172"></script>
+<script src="mes_sample.js?v=169"></script><script src="mes_scene.js?v=92"></script><script src="mes_demo.js?v=92"></script><script src="mes_check.js?v=438"></script><script src="mes_config.js?v=1"></script><script src="mes_db.js?v=172"></script>
 <script>MESDB.bind("material_order_input",()=>({REQ}));   /* v62: 제번/업체는 매번 DB 에서 */
 /* v22: 구매요청 리스트는 화면을 열 때 빈 작업공간으로 시작 (샘플 잔존분이 저장되는 것 방지) */
 REQ.length=0;/*v22*/if(typeof renderReq==='function')renderReq();
