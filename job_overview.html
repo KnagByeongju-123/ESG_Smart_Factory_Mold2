@@ -274,6 +274,7 @@ async function load(manual){
  if(!online()){setLive(false);if(!rows.length)rows=[...SAMPLE];booting=false;apply();return}
  try{
   const rs=await MESDB.table('job_progress_view').select('select=*&order=job_no'+(manual?'&':''),manual?{fresh:true}:undefined);
+  await MESNEXT.load(manual?{fresh:true}:undefined);   /* v343: 꺼 둔 메뉴 대신 실제 처리 화면으로 */
   /* TJD v292: 신작 금형 진행만 — 수리(기존 양산 금형·R1)·개조는 뺀다 (수주유형이 비어 있으면 신작으로 본다) */
   rows=(rs||[]).filter(r=>!r.order_type||r.order_type==='신작');booting=false;setLive(true);apply();
   if(curJob){const r=rows.find(x=>x.job_no===curJob);if(r)fillDetail(r)}
@@ -449,7 +450,7 @@ function fillDetail(r){
   +`<span class="dchip mut num">진척 ${n0(r.progress_pct)}%</span>`;
  document.getElementById('dNext').innerHTML=r.next_owner?
   `<span class="own ${esc(r.next_owner)}">${esc(r.next_owner)}</span><span class="tx">${esc(r.next_step||'')}</span>`
-  +(r.next_screen?`<button class="go" onclick="goScreen('${esc(r.next_screen)}')">↗ ${esc(r.next_screen)}</button>`:'')
+  +(r.next_screen?`<button class="go" onclick="goScreen('${esc(MESNEXT.of(r))}')">↗ ${esc(MESNEXT.of(r))}</button>`:'')
   :'<span class="own" style="background:#2f7d4f">완료</span><span class="tx">전 공정이 완료되었습니다.</span>';
  document.getElementById('dCost').innerHTML=
   `<div class="cbox"><small>수주가</small><b class="num">${won(r.order_price)}</b></div>
@@ -515,5 +516,5 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDetail()});
 })();
 window.MES=Object.assign(window.MES||{},{search:()=>load(true),reload:()=>load(true)});
 </script>
-<script src="mes_config.js?v=1"></script><script src="mes_db.js?v=172"></script>
+<script src="mes_config.js?v=1"></script><script src="mes_db.js?v=172"></script><script src="mes_next.js?v=343"></script>
 </body></html>

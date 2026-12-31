@@ -318,7 +318,7 @@ a.menu-off,a.menu-off:hover{color:#9aa5ae!important;opacity:.55;cursor:not-allow
 </nav>
 
 <script>
-const APP_VER='342';   // v342: PartList 엑셀 끌어다 놓기·칸 밀림 검사·저장 전 입력값 확인·취소 도면 표시 (v341: 사내외가공 발주 간략히 보기)
+const APP_VER='343';   // v343: 통합 이력 검색(보고서 › 이력) · [다음 할 일] 버튼이 꺼 둔 메뉴 대신 실제 처리 화면을 엶 · v342: PartList 엑셀 끌어다 놓기·칸 밀림 검사·저장 전 입력값 확인·취소 도면 표시 (v341: 사내외가공 발주 간략히 보기)
 const APP={
   '영업관리':{
     secondary:[
@@ -391,10 +391,12 @@ const APP={
   },
   '보고서':{
     secondary:[
-      {name:'보고서',icon:'▦'}
+      {name:'보고서',icon:'▦'},
+      {name:'이력',icon:'⌕'}   /* v343 */
     ],
     menus:{
-      '보고서':[{name:'보고서',items:['월간보고서']}]
+      '보고서':[{name:'보고서',items:['월간보고서']}],
+      '이력':[{name:'이력 검색',items:['통합 이력 검색']}]
     }
   },
   'SQ':{
@@ -473,6 +475,7 @@ const APP={
 };
 const MODULES=['영업관리','설계관리','구매관리','조립관리','원가관리','보고서','SQ','기준정보','도면변환','사용메뉴얼'];
 const pageRegistry={
+'통합 이력 검색':{id:'history_search',file:'history_search.html',title:'통합 이력 검색'},   /* v343 */
 '가공공정관리':{id:'machining_process_management',file:'machining_process_management.html',title:'가공공정관리'},
 '공정관리':{id:'machining_process_management',file:'machining_process_management.html',title:'가공공정관리'},
 '가공 기준공정관리':{id:'machining_standard_process',file:'machining_standard_process.html',title:'가공 기준공정관리'},

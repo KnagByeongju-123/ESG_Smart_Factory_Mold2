@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>통합 이력 검색</title>
+<!-- v496: 통합 이력 검색 — 발주·출고·입고·입고확정(원재료·구매품·외주가공·외주설계), 사내가공 완료, 설계·조립 실적, 검사 결과를
+     날짜 순서의 한 줄짜리 이력으로 모아 찾는다. DB 는 읽기만 한다 (고치거나 지우지 않는다). 줄을 누르면 그 기록이 있는 화면으로 간다. -->
+<style>
+:root{--line:#9daab6;--line2:#c5ced6;--ink:#344758}
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{font-family:"Malgun Gothic","맑은 고딕",Arial,sans-serif;font-size:12px;color:var(--ink);background:#fff;overflow:hidden}button,input,select{font:inherit;color:inherit}
+.screen{height:100%;display:flex;flex-direction:column}
+.title{height:46px;padding:9px 14px 4px;border-bottom:2px solid #3977ad;display:flex;align-items:center;gap:14px}.title h1{margin:0;font-size:21px;font-weight:500;color:#4b5b69}.title h1:before{content:'◯';margin-right:6px;color:#8795a1}.title small{color:#7c8993}
+.filters{padding:7px 14px;border-bottom:1px solid var(--line2);background:#fafbfc}.frow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.frow+.frow{margin-top:6px}
+.label{font-weight:700}.field{height:26px;border:1px solid #b7c2cb;background:#fff;padding:0 6px;outline:none}.field:focus{border-color:#3977ad}
+.kinds{display:flex;gap:4px;flex-wrap:wrap}.kinds label{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid #c5ced6;border-radius:12px;background:#fff;cursor:pointer;user-select:none}
+.kinds label.off{opacity:.45}.kinds input{margin:0}
+.gridbox{flex:1;min-height:0;margin:7px 14px;border:1px solid var(--line);display:flex;flex-direction:column;background:#fff}
+.tablewrap{flex:1;min-height:0;overflow:auto}
+table{border-collapse:collapse;min-width:1500px;width:100%;table-layout:fixed}
+th,td{height:26px;padding:0 6px;border-right:1px solid var(--line2);border-bottom:1px solid var(--line2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+th{position:sticky;top:0;z-index:1;background:linear-gradient(#e6eef5,#d3e0ea);font-weight:700;cursor:default}
+/* v496: 칸마다 걸러 보기 — 머리줄 아래에 칸별 찾기 줄 */
+tr.cf th{top:26px;padding:2px 3px;background:#eef3f7}tr.cf input{width:100%;height:21px;border:1px solid #b7c2cb;padding:0 4px;font-weight:400;background:#fff}tr.cf input.on{background:#fff6c8;border-color:#d9a400}
+#hd th{cursor:pointer;user-select:none}#hd th:hover{background:#dbe7f1}
+tbody tr{cursor:pointer}tbody tr:nth-child(even){background:#f7f9fb}tbody tr:hover{background:#e8f2fb}
+.c{text-align:center}.r{text-align:right}
+.tag{display:inline-block;min-width:56px;text-align:center;border-radius:3px;padding:1px 5px;color:#fff;font-size:11px}
+.k-원재료{background:#7a8f3c}.k-구매품{background:#3b8a8f}.k-외주가공{background:#3d77b8}.k-외주설계{background:#6a62b0}
+.k-사내가공{background:#8a6d3b}.k-사내설계{background:#4f79a0}.k-조립{background:#a0603c}.k-검사{background:#8a4f7d}
+.act{font-weight:700}.a-발주{color:#5a6b7c}.a-출고{color:#c06a12}.a-입고{color:#2466ad}.a-입고확정,.a-완료,.a-실적{color:#2a7a4d}.a-검사{color:#8a4f7d}
+/* v497: 마우스를 올리면 바로 나오는 설명 상자 */
+#tip{position:fixed;z-index:99999;max-width:340px;padding:8px 11px;border-radius:6px;background:#22303a;color:#fff;font-size:12px;line-height:1.6;white-space:pre-line;box-shadow:0 6px 18px rgba(0,0,0,.3);pointer-events:none;display:none}#tip b{color:#ffd76a}
+.empty{padding:40px;text-align:center;color:#8b98a3}
+.btn{height:28px;min-width:70px;padding:0 10px;border:1px solid #9ca9b5;background:linear-gradient(#fff,#dfe6eb);cursor:pointer}.btn:hover{background:#fff}.btn.primary{background:linear-gradient(#f9ffff,#d2e7f6);color:#1e5e91;font-weight:700}
+.foot{min-height:42px;display:flex;align-items:center;padding:5px 14px;border-top:1px solid var(--line);background:#eef2f5;gap:6px;flex-wrap:wrap}.msg{margin-left:6px;color:#687784}.foot .right{margin-left:auto;color:#44566a;font-weight:700}
+</style>
+<style data-mesm="(max-width:700px)" media="(max-width:700px)">
+/* 휴대폰: 표 한 줄을 카드 한 장으로 */
+.gridbox{margin:6px;border:0}.tablewrap{overflow:visible}
+table{min-width:0!important;table-layout:auto;display:block}tbody{display:block}
+/* 휴대폰: 머리줄은 숨기고 칸별 찾기 줄만 두 칸씩 보여 준다 */
+thead{display:block}#hd{display:none}tr.cf{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:0 0 6px}tr.cf th{position:static;border:0;height:auto;padding:0;background:none}tr.cf input{height:34px;font-size:14px}
+tbody tr{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;padding:9px 10px;margin-bottom:6px;border:1px solid #c5ced6;border-radius:10px;background:#fff!important}
+tbody td{border:0;height:auto;padding:0;white-space:normal;font-size:13px;line-height:1.5}
+tbody td:empty{display:none}
+td.d{grid-column:1;font-weight:700}td.k{grid-column:2}td.a{grid-column:3;text-align:right}
+td.j{grid-column:1/-1;font-size:14px}td.j:before{content:'제번 ';color:#8b98a3;font-size:12px}
+td.p,td.n,td.pr,td.v,td.w,td.q,td.h,td.m,td.x{grid-column:1/-1;text-align:left}
+td.p:before{content:'품번 ';color:#8b98a3}td.pr:before{content:'공정 ';color:#8b98a3}td.v:before{content:'업체 ';color:#8b98a3}td.w:before{content:'담당자 ';color:#8b98a3}
+td.q:before{content:'수량 ';color:#8b98a3}td.h:before{content:'시간 ';color:#8b98a3}td.m:before{content:'금액 ';color:#8b98a3}td.x:before{content:'비고 ';color:#8b98a3}
+.kinds label{padding:6px 10px;font-size:13px}.foot .right{margin-left:0;width:100%}
+</style>
+<script src="mes_view.js?v=453" data-base></script>
+</head>
+<body>
+<div class="screen">
+  <div class="title"><h1>통합 이력 검색</h1><small>발주 · 출고 · 입고 · 가공 완료 · 실적 · 검사 기록을 한곳에서 찾습니다 (보기 전용)</small></div>
+  <section class="filters">
+    <div class="frow">
+      <span class="label">기간</span><input id="d1" class="field" type="date"><span>~</span><input id="d2" class="field" type="date">
+      <select id="quick" class="field" data-nocombo style="width:110px"><option value="">기간 선택</option><option value="7">최근 7일</option><option value="30">최근 30일</option><option value="90">최근 3개월</option><option value="365">최근 1년</option><option value="all">전체</option></select>
+      <span class="label">제번</span><input id="fJob" class="field" list="jobList" placeholder="제번" style="width:120px" autocomplete="off"><datalist id="jobList"></datalist>
+      <span class="label">품번·품명</span><input id="fPart" class="field" placeholder="품번 또는 품명" style="width:130px" autocomplete="off">
+      <span class="label">업체</span><input id="fVen" class="field" list="venList" placeholder="업체" style="width:120px" autocomplete="off"><datalist id="venList"></datalist>
+      <span class="label">담당자</span><input id="fWho" class="field" list="whoList" placeholder="담당자·작업자" style="width:110px" autocomplete="off"><datalist id="whoList"></datalist>
+    </div>
+    <div class="frow">
+      <span class="label">구분</span><span class="kinds" id="kinds"></span>
+      <span class="label">한 일</span><select id="fAct" class="field" data-nocombo style="width:90px"><option value="">전체</option><option>발주</option><option>출고</option><option>입고</option><option>입고확정</option><option>완료</option><option>실적</option><option>검사</option></select>
+      <span class="label">통합 검색</span><input id="fQ" class="field" placeholder="아무 글자 (공정·비고·업체 등)" style="width:200px" autocomplete="off">
+      <span style="color:#7c8993">표 머리 아래 칸에 글자를 넣으면 그 칸으로도 걸러집니다</span>
+      <button class="btn primary" id="bGo">⌕ 검색</button><button class="btn" id="bClr">조건 지우기</button>
+    </div>
+  </section>
+  <section class="gridbox"><div class="tablewrap" id="wrap">
+    <table data-nosort><colgroup><col style="width:92px"><col style="width:74px"><col style="width:66px"><col style="width:104px"><col style="width:96px"><col><col style="width:150px"><col style="width:130px"><col style="width:90px"><col style="width:60px"><col style="width:64px"><col style="width:96px"><col style="width:220px"></colgroup>
+    <thead><tr id="hd"></tr><tr id="cf" class="cf"></tr></thead>
+    <tbody id="body"><tr><td colspan="13" class="empty">자료를 불러오는 중입니다…</td></tr></tbody></table>
+  </div></section>
+  <footer class="foot"><button class="btn" id="bRe">⟳ 새로고침</button><button class="btn" id="bXl">▤ EXCEL</button><span class="msg" id="message"></span><span class="right" id="sum"></span></footer>
+</div>
+<div id="tip"></div>
+<script src="mes_check.js?v=438"></script><script src="mes_config.js?v=1"></script><script src="mes_db.js?v=343"></script>
+<script>
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const N=v=>Number(v)||0,F=v=>N(v).toLocaleString('ko-KR'),msg=t=>$('message').textContent=t;
+const today=()=>new Date().toLocaleDateString('sv-SE');
+const ago=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE')};
+const D=v=>String(v||'').slice(0,10);
+const KINDS=['원재료','구매품','외주가공','외주설계','사내가공','사내설계','조립','검사'];
+/* 줄을 누르면 갈 화면 */
+const PAGE={원재료:'원재료 발주',구매품:'구매품 발주',외주가공:'사내외가공 발주',사내가공:'사내외가공 발주',외주설계:'외주설계발주현황',사내설계:'설계실적등록',조립:'조립실적등록',검사:'검사실적등록'};
+let EV=[],VIEW=[],PROC={};
+/* 표의 칸 — key, 이름, 숫자 여부. 칸마다 찾기·정렬이 된다 */
+const COLS=[['date','날짜'],['kind','구분'],['act','한 일'],['job','제번'],['part','품번'],['name','품명'],['proc','공정'],['ven','업체'],['who','담당자'],['qty','수량',1],['min','시간',1],['amt','금액',1],['note','비고']];
+let SORT={k:'date',d:-1};const CF={};
+const TIPX={date:'2026-12',kind:'외주가공',act:'입고',job:'제번 일부',part:'B17',name:'PUNCH',proc:'열처리',ven:'업체 이름 일부',who:'이름',note:'QR'};
+$('hd').innerHTML=COLS.map(([k,n])=>`<th data-k="${k}" data-tip="<b>${n}</b> 칸으로 줄을 세웁니다.\n다시 누르면 거꾸로 세웁니다.">${n}</th>`).join('');
+$('cf').innerHTML=COLS.map(([k,n,num])=>`<th><input data-k="${k}" placeholder="${n}${num?' (예 >=10)':''}" data-tip="${num?`<b>${n}</b> 칸을 숫자로 거릅니다.${k==='min'?' (분 단위)':''}\n<b>2</b> → 정확히 2\n<b>>=2</b> → 2 이상 · <b><=5</b> → 5 이하\n<b>>2</b> → 2 초과 · <b><5</b> → 5 미만\n<b>10~20</b> → 10부터 20까지`:`<b>${n}</b> 칸에 이 글자가 들어 있는 줄만 봅니다.\n<b>${TIPX[k]||'글자'}</b> → 그 글자가 들어 있는 줄\n<b>낱말 낱말</b> → 둘 다 들어 있는 줄 (띄어쓰기)\n<b>-낱말</b> → 그 글자가 들어 있는 줄은 빼기`}" autocomplete="off"></th>`).join('');
+/* 칸별 조건: 글자 칸 = 낱말 모두 포함(-낱말 은 제외), 숫자 칸 = 10 / >=10 / <5 / 10~20 */
+const numOk=(v,q)=>{v=N(v);q=q.replace(/,/g,'').trim();let m;
+ if(m=q.match(/^(-?[\d.]+)\s*[~-]\s*(-?[\d.]+)$/))return v>=Number(m[1])&&v<=Number(m[2]);
+ if(m=q.match(/^(>=|<=|>|<|=)?\s*(-?[\d.]+)$/)){const n=Number(m[2]);return m[1]==='>='?v>=n:m[1]==='<='?v<=n:m[1]==='>'?v>n:m[1]==='<'?v<n:v===n}
+ return true};
+const txtOk=(v,q)=>{v=String(v??'').toLowerCase();return q.toLowerCase().split(/\s+/).filter(Boolean).every(w=>w[0]==='-'&&w.length>1?!v.includes(w.slice(1)):v.includes(w))};
+const colOk=e=>COLS.every(([k,,num])=>{const q=CF[k];return !q||(num?numOk(e[k],q):txtOk(e[k],q))});
+$('kinds').innerHTML=KINDS.map(k=>`<label><input type="checkbox" value="${k}" checked><span class="tag k-${k}">${k}</span></label>`).join('');
+
+async function waitDB(){for(let i=0;i<80&&!window.MESDB;i++)await new Promise(r=>setTimeout(r,50));
+ if(window.MESDB&&MESDB.ready){try{await Promise.race([MESDB.ready,new Promise(r=>setTimeout(r,3000))])}catch(e){}}}
+async function all(t,q,o){const out=[];for(let i=0;i<60000;i+=1000){const a=await MESDB.table(t).select(`${q}&limit=1000&offset=${i}`,o);out.push(...(a||[]));if(!a||a.length<1000)break}return out}
+const safe=async(p)=>{try{return await p}catch(e){return []}};
+/* 발주 금액 = 확정가, 없으면 견적가에 네고율 적용 (금형원가내역과 같은 규칙) */
+const amt=l=>{const c=(l.confirm_price==null||l.confirm_price==='')?null:N(l.confirm_price);return c!=null?c:Math.round(N(l.quote_price)*(1-N(l.nego_rate)/100))};
+const pname=(c,n)=>n||PROC[c]||PROC[String(c||'').toUpperCase()]||c||'';
+const hm=m=>{m=N(m);return m?(m>=60?(m/60).toFixed(m%60?1:0)+'h':m+'분'):''};
+
+async function load(fresh){
+ await waitDB();
+ if(!(window.MESDB&&MESDB.online)){$('body').innerHTML='<tr><td colspan="13" class="empty">DB 에 연결되지 않았습니다.</td></tr>';return}
+ msg('자료를 불러오는 중…');const o=fresh?{fresh:true}:undefined;
+ const [ps,ol,mv,dr,ins]=await Promise.all([
+  safe(MESDB.table('processes').select('select=process_code,process_name',o)),
+  safe(all('order_lines','select=line_id,category,status,vendor_name,job_no,part_no,part_name,machining_process_code,machining_process_name,step_no,order_qty,receipt_qty,quote_price,confirm_price,nego_rate,order_date,receipt_date,confirm_date,owner_name,remark,cycle_no&order=line_id',o)),
+  safe(all('outsourcing_moves','select=move_id,line_id,job_no,part_no,machining_process_code,vendor_name,io,move_date,out_qty,in_qty,short_qty,reason,remark,worker,source&order=move_id',o)),
+  safe(all('design_results','select=row_no,work_type,worker_name,job_no,part_no,machining_process_code,machining_process_name,work_date,work_minutes,equipment_code,labor_cost,remark&order=row_no',o)),
+  safe(all('inspection_results','select=inspection_no,inspection_date,inspector,job_no,vendor_name,part_no,part_name,category,lot_qty,defect_qty,judgement,action_taken,remark&order=inspection_no',o))]);
+ PROC={};ps.forEach(p=>PROC[p.process_code]=p.process_name);
+ const ev=[],LN=new Map(ol.map(l=>[Number(l.line_id),l])),hasMove=new Set(mv.filter(m=>/입고/.test(m.io||'')).map(m=>Number(m.line_id)));
+ const step=l=>l.machining_process_code||l.step_no?`${l.step_no?'공정'+l.step_no+' ':''}${pname(l.machining_process_code,l.machining_process_name)}`:'';
+ const cyc=l=>N(l.cycle_no)>1?`${l.cycle_no}차 `:'';
+ ol.forEach(l=>{const k=KINDS.includes(l.category)?l.category:(l.category||'기타'),b={kind:k,job:l.job_no,part:l.part_no,name:l.part_name,proc:step(l),ven:l.vendor_name,who:l.owner_name};
+  if(D(l.order_date))ev.push({...b,date:D(l.order_date),act:'발주',qty:N(l.order_qty)||'',amt:amt(l)||'',note:cyc(l)+(l.remark||'')});
+  if(D(l.receipt_date)&&!(k==='외주가공'&&hasMove.has(Number(l.line_id))))ev.push({...b,date:D(l.receipt_date),act:'입고',qty:N(l.receipt_qty)||N(l.order_qty)||'',note:cyc(l)});
+  if(D(l.confirm_date))ev.push({...b,date:D(l.confirm_date),act:'입고확정',qty:N(l.receipt_qty)||N(l.order_qty)||'',note:cyc(l)})});
+ mv.forEach(m=>{const l=LN.get(Number(m.line_id))||{},io=/입고/.test(m.io||'')?'입고':(m.io||'');
+  if(!D(m.move_date))return;
+  ev.push({kind:'외주가공',date:D(m.move_date),act:io,job:m.job_no||l.job_no,part:m.part_no||l.part_no,name:l.part_name,proc:step({machining_process_code:m.machining_process_code||l.machining_process_code,machining_process_name:l.machining_process_name,step_no:l.step_no}),
+   ven:m.vendor_name||l.vendor_name,who:m.worker,qty:(io==='출고'?N(m.out_qty):N(m.in_qty))||'',
+   note:[cyc(l).trim(),N(m.short_qty)?`부족 ${N(m.short_qty)}`:'',m.reason,m.remark,m.source&&m.source!=='자동'?m.source:''].filter(Boolean).join(' · ')})});
+ dr.forEach(r=>{if(!D(r.work_date))return;const k=r.work_type==='가공'?'사내가공':r.work_type==='조립'?'조립':r.work_type==='설계'?'사내설계':null;if(!k)return;
+  ev.push({kind:k,date:D(r.work_date),act:k==='사내가공'?'완료':'실적',job:r.job_no,part:r.part_no,proc:pname(r.machining_process_code,r.machining_process_name),ven:k==='사내가공'?'사내':'',who:r.worker_name,
+   min:N(r.work_minutes)||'',amt:N(r.labor_cost)||'',note:[r.equipment_code?'설비 '+r.equipment_code:'',r.remark].filter(Boolean).join(' · ')})});
+ ins.forEach(r=>{if(!D(r.inspection_date))return;
+  ev.push({kind:'검사',date:D(r.inspection_date),act:'검사',job:r.job_no,part:r.part_no,name:r.part_name,proc:r.category||'',ven:r.vendor_name,who:r.inspector,qty:N(r.lot_qty)||'',
+   note:[r.judgement,N(r.defect_qty)?`불량 ${N(r.defect_qty)}`:'',r.action_taken,r.remark].filter(Boolean).join(' · ')})});
+ /* 품명이 빈 줄은 같은 제번·품번의 다른 기록에서 채운다 */
+ const NM=new Map();ev.forEach(e=>{if(e.name)NM.set(e.job+'|'+e.part,e.name)});ev.forEach(e=>{if(!e.name)e.name=NM.get(e.job+'|'+e.part)||''});
+ EV=ev;
+ const uniq=a=>[...new Set(a.filter(Boolean))].sort((x,y)=>String(x).localeCompare(String(y),'ko',{numeric:true}));
+ $('jobList').innerHTML=uniq(ev.map(e=>e.job)).map(v=>`<option value="${esc(v)}">`).join('');
+ $('venList').innerHTML=uniq(ev.map(e=>e.ven)).map(v=>`<option value="${esc(v)}">`).join('');
+ $('whoList').innerHTML=uniq(ev.map(e=>e.who)).map(v=>`<option value="${esc(v)}">`).join('');
+ search();
+}
+const has=(v,q)=>String(v||'').toLowerCase().includes(q);
+function search(){
+ const d1=$('d1').value,d2=$('d2').value,j=$('fJob').value.trim().toLowerCase(),p=$('fPart').value.trim().toLowerCase(),v=$('fVen').value.trim().toLowerCase(),w=$('fWho').value.trim().toLowerCase(),
+  a=$('fAct').value,q=$('fQ').value.trim().toLowerCase(),ks=new Set([...document.querySelectorAll('#kinds input:checked')].map(x=>x.value));
+ document.querySelectorAll('#kinds label').forEach(l=>l.classList.toggle('off',!l.querySelector('input').checked));
+ VIEW=EV.filter(e=>(!d1||e.date>=d1)&&(!d2||e.date<=d2)&&(ks.has(e.kind)||!KINDS.includes(e.kind))&&(!a||e.act===a)&&(!j||has(e.job,j))&&(!p||has(e.part,p)||has(e.name,p))&&(!v||has(e.ven,v))&&(!w||has(e.who,w))
+   &&(!q||[e.job,e.part,e.name,e.proc,e.ven,e.who,e.note,e.kind,e.act,e.date].some(x=>has(x,q)))&&colOk(e));
+ render();
+}
+function render(){
+ const sk=SORT.k,sn=(COLS.find(c=>c[0]===sk)||[])[2],cmp=(a,b)=>sn?N(a)-N(b):String(a??'').localeCompare(String(b??''),'ko',{numeric:true});
+ VIEW.sort((x,y)=>cmp(x[sk],y[sk])*SORT.d||(x.date<y.date?1:x.date>y.date?-1:0)||cmp(x.job,y.job)||cmp(x.part,y.part));
+ document.querySelectorAll('#hd th').forEach(th=>{const c=COLS.find(c=>c[0]===th.dataset.k);th.textContent=c[1]+(c[0]===sk?(SORT.d<0?' ▼':' ▲'):'')});
+ const MAX=2000,rows=VIEW.slice(0,MAX);
+ $('body').innerHTML=rows.length?rows.map((e,i)=>`<tr data-i="${i}" data-tip="누르면 <b>${esc(PAGE[e.kind]||'')}</b> 화면의\n이 제번·품번으로 갑니다."><td class="c d">${esc(e.date)}</td><td class="c k"><span class="tag k-${esc(e.kind)}">${esc(e.kind)}</span></td><td class="c a act a-${esc(e.act)}">${esc(e.act)}</td>`
+   +`<td class="j"><b>${esc(e.job||'')}</b></td><td class="p">${esc(e.part||'')}</td><td class="n">${esc(e.name||'')}</td><td class="pr">${esc(e.proc||'')}</td><td class="v">${esc(e.ven||'')}</td><td class="w">${esc(e.who||'')}</td>`
+   +`<td class="r q">${e.qty?F(e.qty):''}</td><td class="r h">${hm(e.min)}</td><td class="r m">${e.amt?F(e.amt):''}</td><td class="x">${esc(e.note||'')}</td></tr>`).join('')
+  :'<tr><td colspan="13" class="empty">조건에 맞는 이력이 없습니다.</td></tr>';
+ const c={};VIEW.forEach(e=>c[e.act]=(c[e.act]||0)+1);
+ const order=VIEW.filter(e=>e.act==='발주').reduce((s,e)=>s+N(e.amt),0),labor=VIEW.filter(e=>e.act==='완료'||e.act==='실적').reduce((s,e)=>s+N(e.amt),0),mins=VIEW.reduce((s,e)=>s+N(e.min),0);
+ $('sum').textContent=`${F(VIEW.length)}건`+(Object.keys(c).length?' ('+Object.entries(c).map(([k,n])=>`${k} ${n}`).join(' · ')+')':'')+(order?` · 발주 금액 ${F(order)}원`:'')+(mins?` · 사내 시간 ${(mins/60).toFixed(1)}h`:'')+(labor?` · 사내 인건비 ${F(labor)}원`:'');
+ msg(VIEW.length>MAX?`앞의 ${F(MAX)}건만 보여 줍니다 — 조건을 좁히거나 EXCEL 로 받으세요.`:`전체 이력 ${F(EV.length)}건 가운데 ${F(VIEW.length)}건`);
+}
+$('body').addEventListener('click',ev=>{const tr=ev.target.closest('tr[data-i]');if(!tr)return;const e=VIEW[Number(tr.dataset.i)],pg=e&&PAGE[e.kind];if(!pg)return;
+ try{window.parent.MES_GO(pg,{job:e.job||'',part:e.part||'',from:'통합 이력 검색'})}catch(x){msg('화면을 열 수 없습니다.')}});
+$('hd').onclick=e=>{const th=e.target.closest('th[data-k]');if(!th)return;const k=th.dataset.k;SORT=SORT.k===k?{k,d:-SORT.d}:{k,d:k==='date'||(COLS.find(c=>c[0]===k)||[])[2]?-1:1};render()};
+{let t;$('cf').oninput=e=>{const i=e.target.closest('input[data-k]');if(!i)return;CF[i.dataset.k]=i.value.trim();i.classList.toggle('on',!!i.value.trim());clearTimeout(t);t=setTimeout(search,250)}}
+$('quick').onchange=e=>{const v=e.target.value;if(!v)return;if(v==='all'){$('d1').value='';$('d2').value=''}else{$('d1').value=ago(Number(v));$('d2').value=today()}search()};
+['d1','d2','fAct'].forEach(i=>$(i).onchange=search);
+['fJob','fPart','fVen','fWho','fQ'].forEach(i=>{let t;$(i).oninput=()=>{clearTimeout(t);t=setTimeout(search,250)};$(i).onkeydown=e=>{if(e.key==='Enter')search()}});
+$('kinds').onchange=search;$('bGo').onclick=search;$('bRe').onclick=()=>load(true);
+$('bClr').onclick=()=>{document.querySelectorAll('#cf input').forEach(i=>{i.value='';i.classList.remove('on');delete CF[i.dataset.k]});['fJob','fPart','fVen','fWho','fQ','fAct','quick'].forEach(i=>$(i).value='');$('d1').value=ago(90);$('d2').value=today();document.querySelectorAll('#kinds input').forEach(x=>x.checked=true);search()};
+function exportCsv(){const out=[['날짜','구분','한 일','제번','품번','품명','공정','업체','담당자','수량','시간(분)','금액','비고'],...VIEW.map(e=>[e.date,e.kind,e.act,e.job,e.part,e.name,e.proc,e.ven,e.who,e.qty,e.min,e.amt,e.note])];
+ const csv='\ufeff'+out.map(a=>a.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='통합이력_'+today()+'.csv';a.click();URL.revokeObjectURL(a.href);msg('EXCEL(CSV) 파일을 만들었습니다.')}
+$('bXl').onclick=exportCsv;
+$('d1').value=ago(90);$('d2').value=today();
+/* 설명 상자 — data-tip 이 붙은 곳, 또는 아래 표에 적힌 곳에 마우스를 올리면 바로 보인다 */
+const TIPS={d1:'<b>시작 날짜</b> — 이 날짜부터의 이력만 봅니다.\n비우면 처음부터 봅니다.',d2:'<b>끝 날짜</b> — 이 날짜까지의 이력만 봅니다.',
+ quick:'기간을 한 번에 고릅니다.\n<b>전체</b>를 고르면 날짜 조건을 없앱니다.',fJob:'<b>제번</b>의 일부만 넣어도 됩니다.\n예) 26LDA → 제번에 26LDA 가 들어 있는 금형 모두',
+ fPart:'<b>품번 또는 품명</b>의 일부를 넣습니다.\n예) B17 · PUNCH',fVen:'<b>업체 이름</b>의 일부를 넣습니다.\n사내가공은 「사내」로 찾습니다.',
+ fWho:'<b>담당자·작업자·검사자</b> 이름으로 찾습니다.\n사내가공 완료, 설계·조립 실적, QR 입고 처리한 사람이 나옵니다.',
+ fAct:'<b>한 일</b>의 종류로 거릅니다.\n발주 → 출고 → 입고 → 입고확정\n완료 = 사내가공 완료 · 실적 = 설계·조립 실적',
+ fQ:'<b>모든 칸</b>에서 한꺼번에 찾습니다.\n제번·품번·품명·공정·업체·담당자·비고 어디에 있어도 나옵니다.',
+ bGo:'지금 넣은 조건으로 다시 찾습니다.\n(글자를 넣으면 저절로 찾아지므로 보통은 누를 필요가 없습니다)',bClr:'모든 조건과 칸별 찾기를 비우고\n<b>최근 3개월</b>로 돌아갑니다.',
+ bRe:'DB 에서 이력을 새로 읽어 옵니다.',bXl:'지금 걸러진 줄만 <b>EXCEL(CSV)</b> 파일로 받습니다.',sum:'지금 걸러진 줄의 합계입니다.\n발주 금액 = 발주 줄의 금액 합 · 사내 시간/인건비 = 완료·실적 줄의 합',
+ kinds:'보고 싶은 <b>구분</b>만 체크합니다.\n체크를 빼면 그 구분의 이력은 숨깁니다.'};
+{const tip=$('tip');let cur=null;
+ const find=t=>{for(let e=t;e&&e!==document.body;e=e.parentElement){if(e.dataset&&e.dataset.tip)return [e,e.dataset.tip];if(e.id&&TIPS[e.id])return [e,TIPS[e.id]];
+   if(e.classList&&e.classList.contains('mescb')){const s=e.querySelector('select,input:not(.mescb-in)');if(s&&TIPS[s.id])return [e,TIPS[s.id]]}}return null};
+ const place=ev=>{const w=tip.offsetWidth,h=tip.offsetHeight;let x=ev.clientX+14,y=ev.clientY+18;if(x+w>innerWidth-6)x=Math.max(6,innerWidth-w-6);if(y+h>innerHeight-6)y=Math.max(6,ev.clientY-h-12);tip.style.left=x+'px';tip.style.top=y+'px'};
+ document.addEventListener('mouseover',ev=>{const f=find(ev.target);if(!f){cur=null;tip.style.display='none';return}if(f[0]!==cur){cur=f[0];tip.innerHTML=f[1];tip.style.display='block'}place(ev)});
+ document.addEventListener('mousemove',ev=>{if(cur)place(ev)});
+ document.addEventListener('mouseout',ev=>{if(!ev.relatedTarget){cur=null;tip.style.display='none'}});
+ document.addEventListener('mousedown',()=>{cur=null;tip.style.display='none'});addEventListener('scroll',()=>{cur=null;tip.style.display='none'},true)}
+window.MES={search,exportCsv,setMessage:msg,reload:()=>load(true)};
+/* 다른 화면에서 넘어올 때: 제번·품번·담당자를 채워서 연다 */
+MES.go=function(p){p=p||{};if(p.job!=null)$('fJob').value=p.job;if(p.part!=null)$('fPart').value=p.part;if(p.who!=null)$('fWho').value=p.who;if(p.job||p.part||p.who){$('d1').value='';$('d2').value=''}search()};
+load();
+</script>
+</body></html>
